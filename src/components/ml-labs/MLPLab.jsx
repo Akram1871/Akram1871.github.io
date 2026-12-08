@@ -1,11 +1,25 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { Play, Pause, RotateCcw, StepForward, FastForward, Trash2 } from 'lucide-react';
+import {
+  Play,
+  Pause,
+  RotateCcw,
+  StepForward,
+  FastForward,
+  Trash2,
+  ArrowLeftRight,
+  GitCommitHorizontal
+} from 'lucide-react';
 import ActivationPlot from './shared/ActivationPlot';
 import {
+  INPUT_FEATURE_META,
+  expandMLPInputs,
   createMLPNetwork,
   forwardMLP,
+  stepMLPSample,
   trainMLPEpoch,
-  countMLPParameters
+  computeDatasetMSE,
+  countMLPParameters,
+  neuronName
 } from './shared/mlpEngine';
 
 const MLP_PRESETS = {
@@ -68,6 +82,16 @@ const MLP_PRESETS = {
   }
 };
 
+function fmtNum(n, digits = 3) {
+  const v = Number(n) || 0;
+  return v.toFixed(digits);
+}
+
+function fmtSigned(n, digits = 3) {
+  const v = Number(n) || 0;
+  return `${v >= 0 ? '+' : ''}${v.toFixed(digits)}`;
+}
+
 export default function MLPLab() {
   const [inputNeurons, setInputNeurons] = useState(2);
   const [hiddenLayers, setHiddenLayers] = useState(1);
@@ -92,59 +116,95 @@ export default function MLPLab() {
   const networkRef = useRef(createMLPNetwork([2, 4, 1], 1));
   const [, setRenderTick] = useState(0);
   const [epoch, setEpoch] = useState(0);
+  const [sampleCursor, setSampleCursor] = useState(0);
   const [mseLoss, setMseLoss] = useState(0.25);
   const [lossHistory, setLossHistory] = useState([]);
   const [isTraining, setIsTraining] = useState(false);
-  const [activeTab, setActiveTab] = useState('boundary'); // 'boundary' | 'steps' | 'activation'
+
+  const [activeTab, setActiveTab] = useState('steps'); // 'boundary' | 'steps' | 'activation'
+  const [flowMode, setFlowMode] = useState('both'); // 'both' | 'backward' | 'forward'
+  const [showEdgeLabels, setShowEdgeLabels] = useState(true);
+  const [selectedBpLayer, setSelectedBpLayer] = useState('all'); // 'all' | weightLayerIdx string
+
   const [hoveredNeuron, setHoveredNeuron] = useState(null); // { layer, index }
+  const [hoveredEdge, setHoveredEdge] = useState(null); // { lIdx, fromIdx, toIdx }
   const [lastTrace, setLastTrace] = useState(null);
-  const [logs, setLogs] = useState([
-    {
-      id: 0,
-      title: 'MLP Network Initialized',
-      details: 'Click "Train Auto" or "+50 Epochs" to watch backpropagation carve a non-linear decision boundary.'
-    }
-  ]);
+  const [logs, setLogs] = useState([]);
 
   const boundaryCanvasRef = useRef(null);
+  const stats = countMLPParameters(layerSizes);
 
-  const rebuildNetwork = useCallback((sizes, seedVal) => {
-    setIsTraining(false);
-    const net = createMLPNetwork(sizes, seedVal);
-    networkRef.current = net;
-    setEpoch(0);
-    setLossHistory([]);
-    const initFwd = forwardMLP(net, [0, 0], activation);
-    setLastTrace({
-      inputs: [0, 0],
-      target: 0,
-      output: initFwd.activations[initFwd.activations.length - 1][0],
-      activations: initFwd.activations,
-      sampleError: 0,
-      maxDelta: 0
-    });
-    // Compute initial MSE
-    let sq = 0;
-    dataset.forEach((pt) => {
-      const f = forwardMLP(net, pt.inputs, activation);
-      const out = f.activations[f.activations.length - 1][0];
-      sq += 0.5 * (out - pt.target) ** 2;
-    });
-    setMseLoss(dataset.length > 0 ? sq / dataset.length : 0);
-    setLogs([
-      {
-        id: Date.now(),
-        title: `Architecture [${sizes.join(' - ')}] Initialized`,
-        details: `Ready for backpropagation with ${activation} hidden activations.`
-      }
-    ]);
-    setRenderTick((t) => t + 1);
-  }, [activation, dataset]);
+  // Auto-adjust edge label default when architecture changes so dense graphs stay legible
+  useEffect(() => {
+    setShowEdgeLabels(stats.weightsCount <= 20);
+    setSelectedBpLayer('all');
+  }, [stats.weightsCount]);
+
+  const rebuildNetwork = useCallback(
+    (sizes, seedVal) => {
+      setIsTraining(false);
+      const net = createMLPNetwork(sizes, seedVal);
+      networkRef.current = net;
+      setEpoch(0);
+      setSampleCursor(0);
+      setLossHistory([]);
+      // Run a preview sample trace (without mutating weights) by cloning a temporary copy
+      const previewClone = JSON.parse(JSON.stringify(net));
+      const sample0 = dataset[0] || { inputs: [0, 0], target: 0 };
+      const preview = stepMLPSample(previewClone, sample0, learningRate, activation, 0);
+      // Sync initial activations/gradients into trace while keeping initial weights displayed cleanly
+      setLastTrace(preview.trace);
+      const initMse = computeDatasetMSE(net, dataset, activation);
+      setMseLoss(initMse);
+      setLogs([
+        {
+          id: Date.now(),
+          title: `Architecture [${sizes.join(' - ')}] Initialized`,
+          details: `Initial MSE: ${initMse.toFixed(5)} · Sample 1 backprop preview ready.`
+        }
+      ]);
+      setRenderTick((t) => t + 1);
+    },
+    [activation, dataset, learningRate]
+  );
 
   useEffect(() => {
     rebuildNetwork(layerSizes, seedCounter);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layerSizes.join('-'), seedCounter]);
+
+  const runSingleSample = useCallback(
+    (forcedIndex = null) => {
+      if (dataset.length === 0) return;
+      setIsTraining(false);
+      const idx =
+        forcedIndex !== null
+          ? forcedIndex % dataset.length
+          : sampleCursor % dataset.length;
+      const net = networkRef.current;
+      const res = stepMLPSample(net, dataset[idx], learningRate, activation, idx);
+      const newMse = computeDatasetMSE(net, dataset, activation);
+
+      setLastTrace(res.trace);
+      setMseLoss(newMse);
+      setSampleCursor((idx + 1) % dataset.length);
+      if (idx + 1 >= dataset.length) {
+        setEpoch((prev) => prev + 1);
+      }
+      setLogs((old) => [
+        ...old.slice(-24),
+        {
+          id: Date.now() + Math.random(),
+          title: `Sample ${idx + 1} Backprop | Sample Loss: ${res.sampleLoss.toFixed(5)} | Dataset MSE: ${newMse.toFixed(5)}`,
+          details: `Input [${res.trace.expandedInputs.map((v) => v.toFixed(2)).join(', ')}] -> y=${res.trace.output.toFixed(
+            4
+          )} (target ${res.trace.target}) | max |Δw|=${res.trace.maxDelta.toFixed(4)}`
+        }
+      ]);
+      setRenderTick((t) => t + 1);
+    },
+    [dataset, sampleCursor, learningRate, activation]
+  );
 
   const runEpochs = useCallback(
     (count) => {
@@ -154,7 +214,10 @@ export default function MLPLab() {
 
       for (let e = 0; e < count; e++) {
         latestRes = trainMLPEpoch(net, dataset, learningRate, activation);
-        if (e === count - 1 || (count >= 10 && (e + 1) % Math.max(1, Math.floor(count / 5)) === 0)) {
+        if (
+          e === count - 1 ||
+          (count >= 10 && (e + 1) % Math.max(1, Math.floor(count / 5)) === 0)
+        ) {
           newLosses.push(latestRes.mse);
         }
       }
@@ -163,14 +226,16 @@ export default function MLPLab() {
         setEpoch((prev) => {
           const nextEp = prev + count;
           setLogs((old) => [
-            ...old.slice(-29),
+            ...old.slice(-24),
             {
               id: Date.now() + Math.random(),
               title: `Epoch ${nextEp} | MSE Loss: ${latestRes.mse.toFixed(5)}`,
               details: latestRes.lastTrace
-                ? `Last sample [${latestRes.lastTrace.inputs.join(', ')}] -> y=${latestRes.lastTrace.output.toFixed(
-                    4
-                  )} (target ${latestRes.lastTrace.target}) | max |Δw|=${latestRes.lastTrace.maxDelta.toFixed(4)}`
+                ? `Last sample [${latestRes.lastTrace.expandedInputs
+                    .map((v) => v.toFixed(2))
+                    .join(', ')}] -> y=${latestRes.lastTrace.output.toFixed(4)} (target ${
+                    latestRes.lastTrace.target
+                  }) | max |Δw|=${latestRes.lastTrace.maxDelta.toFixed(4)}`
                 : 'Updated all layer weights via chain-rule gradients.'
             }
           ]);
@@ -178,6 +243,7 @@ export default function MLPLab() {
         });
         setMseLoss(latestRes.mse);
         setLastTrace(latestRes.lastTrace);
+        setSampleCursor(0);
         setLossHistory((prev) => [...prev, ...newLosses].slice(-80));
         setRenderTick((t) => t + 1);
       }
@@ -220,7 +286,6 @@ export default function MLPLab() {
         const out = activations[activations.length - 1];
         const prob = out.length > 1 ? out[1] / Math.max(1e-6, out[0] + out[1]) : out[0];
 
-        // Smooth interpolation red (0) -> neutral -> emerald (1)
         const dist = Math.abs(prob - 0.5) * 2;
         if (prob >= 0.5) {
           ctx.fillStyle = `rgba(16, 185, 129, ${(0.18 + dist * 0.55).toFixed(2)})`;
@@ -231,7 +296,6 @@ export default function MLPLab() {
       }
     }
 
-    // Subtle grid lines at 0 and 1
     ctx.strokeStyle = 'rgba(100, 116, 139, 0.3)';
     ctx.lineWidth = 1;
     [0, 1].forEach((v) => {
@@ -243,7 +307,6 @@ export default function MLPLab() {
       ctx.stroke();
     });
 
-    // Data points
     dataset.forEach((pt) => {
       const px = toPxX(pt.inputs[0]);
       const py = toPxY(pt.inputs[1]);
@@ -280,24 +343,23 @@ export default function MLPLab() {
     setSeedCounter((s) => s + 1);
   };
 
-  const stats = countMLPParameters(layerSizes);
   const net = networkRef.current;
-  const svgW = 620;
-  const svgH = 260;
+  const svgW = 700;
+  const svgH = 295;
 
-  // Compute node positions for SVG network diagram
   const nodeCoords = useMemo(() => {
-    const padX = 68;
-    const padY = 34;
-    const usableW = svgW - padX * 2;
-    const usableH = svgH - padY * 2;
+    const padLeft = 80;
+    const padRight = 135;
+    const padY = 36;
+    const usableW = svgW - padLeft - padRight;
+    const usableH = svgH - padY * 2 - 14;
     const numLayers = layerSizes.length;
 
     return layerSizes.map((count, lIdx) => {
-      const x = numLayers === 1 ? svgW / 2 : padX + (lIdx / (numLayers - 1)) * usableW;
+      const x = numLayers === 1 ? svgW / 2 : padLeft + (lIdx / (numLayers - 1)) * usableW;
       const arr = [];
       for (let nIdx = 0; nIdx < count; nIdx++) {
-        const y = count === 1 ? svgH / 2 : padY + (nIdx / (count - 1)) * usableH;
+        const y = count === 1 ? (svgH - 14) / 2 : padY + (nIdx / (count - 1)) * usableH;
         arr.push({ x, y });
       }
       return arr;
@@ -305,12 +367,79 @@ export default function MLPLab() {
   }, [layerSizes]);
 
   const currentActivations = lastTrace ? lastTrace.activations : null;
+  const showBackward = flowMode !== 'forward';
+
+  // Status banner computation for hovered edge or neuron
+  const bannerContent = useMemo(() => {
+    if (hoveredEdge && lastTrace) {
+      const { lIdx, fromIdx, toIdx } = hoveredEdge;
+      const layerObj = lastTrace.backwardLayers?.find((b) => b.weightLayerIdx === lIdx);
+      const upd = layerObj?.weightUpdates?.find(
+        (u) => u.fromIdx === fromIdx && u.toIdx === toIdx
+      );
+      if (upd) {
+        return (
+          <span>
+            <strong>Weight {upd.weightLabel}</strong>: ∂E/∂w = δ({upd.toLabel}) &times; a(
+            {upd.fromLabel}) = {fmtNum(upd.delta, 4)} &times; {fmtNum(upd.prevA, 3)} ={' '}
+            <strong>{fmtNum(upd.grad, 4)}</strong> &rarr; w: {fmtNum(upd.oldW, 3)} + (
+            {fmtSigned(upd.deltaW, 4)}) = <strong>{fmtNum(upd.newW, 4)}</strong>
+          </span>
+        );
+      }
+    }
+
+    if (hoveredNeuron) {
+      const { layer, index } = hoveredNeuron;
+      const label = neuronName(layer, index, layerSizes.length);
+      const actVal = currentActivations?.[layer]?.[index];
+      if (layer === 0) {
+        return (
+          <span>
+            <strong>Input {label}</strong> (
+            {INPUT_FEATURE_META[index]?.desc || `Feature ${index + 1}`}) &middot; Value ={' '}
+            <strong>{actVal !== undefined ? actVal.toFixed(4) : '0.0000'}</strong>
+          </span>
+        );
+      }
+      const bLayer = lastTrace?.backwardLayers?.find((b) => b.targetLayerIdx === layer);
+      const nGrad = bLayer?.neuronGradients?.[index];
+      if (nGrad) {
+        return (
+          <span>
+            <strong>{label}</strong> &middot; a={fmtNum(nGrad.a, 3)}, f&apos;(z)=
+            {fmtNum(nGrad.da_dz, 3)}, <strong>δ={fmtNum(nGrad.delta, 4)}</strong> &middot; Bias:{' '}
+            {fmtNum(nGrad.oldBias, 3)} &rarr; {fmtNum(nGrad.newBias, 3)} (Δb=
+            {fmtSigned(nGrad.db, 4)})
+          </span>
+        );
+      }
+    }
+
+    return (
+      <span>
+        <strong>Gradient Flow Legend:</strong>{' '}
+        {flowMode === 'backward'
+          ? 'Animated amber dashes flow Right → Left showing δ = ∂E/∂z and weight gradients ∂E/∂w.'
+          : 'Blue/Red curves show positive/negative weights; amber dashed pulses flow Right → Left carrying δ gradients.'}{' '}
+        Hover any neuron or connection, or click any dataset row to step 1 sample.
+      </span>
+    );
+  }, [hoveredEdge, hoveredNeuron, lastTrace, layerSizes.length, currentActivations, flowMode]);
+
+  const filteredBackwardLayers = useMemo(() => {
+    if (!lastTrace?.backwardLayers) return [];
+    if (selectedBpLayer === 'all') return lastTrace.backwardLayers;
+    return lastTrace.backwardLayers.filter(
+      (b) => String(b.weightLayerIdx) === String(selectedBpLayer)
+    );
+  }, [lastTrace, selectedBpLayer]);
 
   return (
     <div className="ml-lab-grid">
       {/* Left Configuration Panel */}
       <div className="ml-lab-panel">
-        <h3 className="ml-panel-title">MLP Architecture & Training</h3>
+        <h3 className="ml-panel-title">MLP Architecture &amp; Training</h3>
 
         <div className="ml-controls-2col">
           <div className="ml-field">
@@ -428,6 +557,14 @@ export default function MLPLab() {
             {isTraining ? <Pause size={14} /> : <Play size={14} />}
             {isTraining ? 'Pause' : 'Train Auto'}
           </button>
+          <button
+            type="button"
+            className="ml-btn"
+            onClick={() => runSingleSample()}
+            title="Step forward + backward on 1 training sample"
+          >
+            <GitCommitHorizontal size={14} /> Step 1 Sample
+          </button>
           <button type="button" className="ml-btn" onClick={() => runEpochs(1)}>
             <StepForward size={14} /> +1 Epoch
           </button>
@@ -447,7 +584,7 @@ export default function MLPLab() {
           className="ml-sub-heading"
           style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
         >
-          <span>Dataset ({dataset.length} pts)</span>
+          <span>Dataset ({dataset.length} pts — Click row to step)</span>
           <button
             type="button"
             className="ml-btn ml-btn-sm"
@@ -457,23 +594,42 @@ export default function MLPLab() {
             <Trash2 size={12} /> Restore
           </button>
         </div>
+        {inputNeurons > 2 && (
+          <div style={{ fontSize: '0.73rem', color: 'var(--color-text-muted)', marginBottom: '6px' }}>
+            Derived features active: {inputNeurons >= 3 ? 'x₁²' : ''}
+            {inputNeurons >= 4 ? ', x₁x₂' : ''} (replacing zero padding).
+          </div>
+        )}
         <div style={{ maxHeight: '165px', overflowY: 'auto' }}>
           <table className="ml-dataset-table">
             <thead>
               <tr>
                 <th>x₁</th>
                 <th>x₂</th>
+                {inputNeurons >= 3 && <th>x₁²</th>}
+                {inputNeurons >= 4 && <th>x₁x₂</th>}
                 <th>Target</th>
               </tr>
             </thead>
             <tbody>
-              {dataset.map((row, idx) => (
-                <tr key={idx}>
-                  <td>{row.inputs[0]}</td>
-                  <td>{row.inputs[1]}</td>
-                  <td>{row.target}</td>
-                </tr>
-              ))}
+              {dataset.map((row, idx) => {
+                const exp = expandMLPInputs(row.inputs, inputNeurons);
+                const isActiveRow = lastTrace && lastTrace.sampleIndex === idx;
+                return (
+                  <tr
+                    key={idx}
+                    className={`ml-dataset-row-btn ${isActiveRow ? 'is-active' : ''}`}
+                    onClick={() => runSingleSample(idx)}
+                    title="Click to run 1-sample forward & backprop trace on this sample"
+                  >
+                    <td>{exp[0]}</td>
+                    <td>{exp[1]}</td>
+                    {inputNeurons >= 3 && <td>{exp[2].toFixed(2)}</td>}
+                    {inputNeurons >= 4 && <td>{exp[3].toFixed(2)}</td>}
+                    <td>{row.target}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -499,33 +655,60 @@ export default function MLPLab() {
           </span>
         </div>
 
-        <div className="ml-status-banner">
-          {hoveredNeuron ? (
-            <span>
-              <strong>
-                {hoveredNeuron.layer === 0
-                  ? `Input x${hoveredNeuron.index + 1}`
-                  : hoveredNeuron.layer === layerSizes.length - 1
-                  ? `Output y${hoveredNeuron.index + 1}`
-                  : `Hidden L${hoveredNeuron.layer} N${hoveredNeuron.index + 1}`}
-              </strong>
-              {currentActivations &&
-                currentActivations[hoveredNeuron.layer] &&
-                ` · Activation = ${(currentActivations[hoveredNeuron.layer][hoveredNeuron.index] ?? 0).toFixed(4)}`}
-              {hoveredNeuron.layer > 0 &&
-                net.biases[hoveredNeuron.layer - 1] &&
-                ` · Bias = ${net.biases[hoveredNeuron.layer - 1][hoveredNeuron.index].toFixed(3)}`}
-            </span>
-          ) : (
-            <span>
-              Hover any neuron in the network graph below to highlight its weights and live activation. Click inside the 2D boundary canvas to add custom points!
-            </span>
-          )}
+        {/* Flow Mode Toolbar */}
+        <div className="ml-flow-toolbar">
+          <div className="ml-pill-group">
+            <button
+              type="button"
+              className={`ml-pill ${flowMode === 'both' ? 'active' : ''}`}
+              onClick={() => setFlowMode('both')}
+            >
+              <ArrowLeftRight size={11} style={{ marginRight: 4, verticalAlign: '-1px' }} />
+              Forward + Backward
+            </button>
+            <button
+              type="button"
+              className={`ml-pill ${flowMode === 'backward' ? 'active' : ''}`}
+              onClick={() => setFlowMode('backward')}
+            >
+              &larr; Backward Gradient Flow
+            </button>
+            <button
+              type="button"
+              className={`ml-pill ${flowMode === 'forward' ? 'active' : ''}`}
+              onClick={() => setFlowMode('forward')}
+            >
+              Forward Activations &rarr;
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className={`ml-pill ${showEdgeLabels ? 'active' : ''}`}
+            onClick={() => setShowEdgeLabels((v) => !v)}
+          >
+            Edge Numbers: {showEdgeLabels ? 'ON' : 'OFF'}
+          </button>
         </div>
 
-        {/* SVG Multi-Layer Network Graph */}
+        <div className="ml-status-banner">{bannerContent}</div>
+
+        {/* SVG Multi-Layer Network Graph with Backward Gradient Flow */}
         <div className="ml-svg-stage">
           <svg viewBox={`0 0 ${svgW} ${svgH}`} role="img" aria-label="Multi-Layer Perceptron graph">
+            <defs>
+              <marker
+                id="mlp-back-arrow"
+                markerWidth="7"
+                markerHeight="6"
+                refX="6"
+                refY="3"
+                orient="auto"
+              >
+                <polygon points="0 0, 7 3, 0 6" fill="#f59e0b" />
+              </marker>
+            </defs>
+
             {/* Edges */}
             {net.weights.map((layerW, lIdx) =>
               layerW.map((rowW, toIdx) =>
@@ -534,22 +717,107 @@ export default function MLPLab() {
                   const p2 = nodeCoords[lIdx + 1]?.[toIdx];
                   if (!p1 || !p2) return null;
 
-                  const isHighlighted =
+                  const isNeuronHighlighted =
                     hoveredNeuron &&
                     ((hoveredNeuron.layer === lIdx && hoveredNeuron.index === fromIdx) ||
                       (hoveredNeuron.layer === lIdx + 1 && hoveredNeuron.index === toIdx));
-                  const dimmed = hoveredNeuron && !isHighlighted;
+                  const isEdgeHighlighted =
+                    hoveredEdge &&
+                    hoveredEdge.lIdx === lIdx &&
+                    hoveredEdge.fromIdx === fromIdx &&
+                    hoveredEdge.toIdx === toIdx;
+                  const isHighlighted = isNeuronHighlighted || isEdgeHighlighted;
+                  const dimmed = (hoveredNeuron || hoveredEdge) && !isHighlighted;
+
                   const midX = (p1.x + p2.x) / 2;
+                  const midY = (p1.y + p2.y) / 2;
+                  const gradVal = lastTrace?.gradsByWeightLayer?.[lIdx]?.[toIdx]?.[fromIdx] ?? 0;
+
+                  // Forward curve Left -> Right, Backward curve Right -> Left
+                  const dForward = `M ${p1.x} ${p1.y} C ${midX} ${p1.y}, ${midX} ${p2.y}, ${p2.x} ${p2.y}`;
+                  const dBackward = `M ${p2.x} ${p2.y} C ${midX} ${p2.y}, ${midX} ${p1.y}, ${p1.x} ${p1.y}`;
+
+                  const baseStrokeWidth =
+                    flowMode === 'backward'
+                      ? Math.min(5, 1.1 + Math.abs(gradVal) * 14)
+                      : Math.min(4.2, 0.9 + Math.abs(wVal) * 1.15);
+
+                  const labelText =
+                    flowMode === 'backward'
+                      ? `∂${gradVal.toFixed(2)}`
+                      : `w${wVal.toFixed(2)}`;
 
                   return (
-                    <path
+                    <g
                       key={`e-${lIdx}-${fromIdx}-${toIdx}`}
-                      d={`M ${p1.x} ${p1.y} C ${midX} ${p1.y}, ${midX} ${p2.y}, ${p2.x} ${p2.y}`}
-                      fill="none"
-                      stroke={wVal >= 0 ? '#2563eb' : '#ef4444'}
-                      strokeWidth={Math.min(4.2, 0.9 + Math.abs(wVal) * 1.15)}
-                      strokeOpacity={dimmed ? 0.1 : isHighlighted ? 0.95 : 0.45}
-                    />
+                      style={{ cursor: 'pointer' }}
+                      onMouseEnter={() => setHoveredEdge({ lIdx, fromIdx, toIdx })}
+                      onMouseLeave={() => setHoveredEdge(null)}
+                    >
+                      {/* Invisible wider hit target for easy hovering */}
+                      <path d={dForward} fill="none" stroke="transparent" strokeWidth="10" />
+
+                      {/* Static weight line */}
+                      {flowMode !== 'backward' && (
+                        <path
+                          d={dForward}
+                          fill="none"
+                          stroke={wVal >= 0 ? '#2563eb' : '#ef4444'}
+                          strokeWidth={baseStrokeWidth}
+                          strokeOpacity={dimmed ? 0.08 : isHighlighted ? 0.95 : 0.42}
+                        />
+                      )}
+
+                      {/* Animated backward gradient flow pulse (Right -> Left) */}
+                      {showBackward && (
+                        <path
+                          d={dBackward}
+                          className="ml-grad-flow-pulse"
+                          fill="none"
+                          stroke={gradVal >= 0 ? '#f59e0b' : '#ec4899'}
+                          strokeWidth={
+                            flowMode === 'backward'
+                              ? baseStrokeWidth
+                              : isHighlighted
+                              ? 2.6
+                              : 1.5
+                          }
+                          strokeOpacity={
+                            dimmed
+                              ? 0.06
+                              : flowMode === 'backward'
+                              ? Math.min(0.95, 0.3 + Math.abs(gradVal) * 4)
+                              : isHighlighted
+                              ? 0.95
+                              : 0.55
+                          }
+                        />
+                      )}
+
+                      {(showEdgeLabels || isEdgeHighlighted) && (
+                        <g transform={`translate(${midX}, ${midY})`}>
+                          <rect
+                            x="-19"
+                            y="-8"
+                            width="38"
+                            height="15"
+                            rx="4"
+                            fill={flowMode === 'backward' ? '#92400e' : '#1e293b'}
+                            fillOpacity={dimmed ? 0.2 : 0.9}
+                          />
+                          <text
+                            x="0"
+                            y="2.5"
+                            textAnchor="middle"
+                            fill="#ffffff"
+                            fontSize="8"
+                            fontWeight="700"
+                          >
+                            {labelText}
+                          </text>
+                        </g>
+                      )}
+                    </g>
                   );
                 })
               )
@@ -564,6 +832,7 @@ export default function MLPLab() {
                 : isOutput
                 ? 'Output'
                 : `Hidden ${lIdx}`;
+              const bLayerTrace = lastTrace?.deltasByWeightLayer?.[lIdx - 1];
 
               return (
                 <g key={`layer-${lIdx}`}>
@@ -577,10 +846,15 @@ export default function MLPLab() {
                   >
                     {label} ({layerNodes.length})
                   </text>
+
                   {layerNodes.map((pos, nIdx) => {
                     const actVal =
                       currentActivations?.[lIdx]?.[nIdx] !== undefined
                         ? currentActivations[lIdx][nIdx]
+                        : null;
+                    const deltaVal =
+                      lIdx > 0 && bLayerTrace && bLayerTrace[nIdx] !== undefined
+                        ? bLayerTrace[nIdx]
                         : null;
                     const fill = isInput
                       ? '#10b981'
@@ -599,10 +873,23 @@ export default function MLPLab() {
                         onMouseEnter={() => setHoveredNeuron({ layer: lIdx, index: nIdx })}
                         onMouseLeave={() => setHoveredNeuron(null)}
                       >
+                        {isInput && (
+                          <text
+                            x={pos.x - 22}
+                            y={pos.y + 4}
+                            textAnchor="end"
+                            fontSize="10"
+                            fontWeight="700"
+                            fill="var(--color-text-main)"
+                          >
+                            {INPUT_FEATURE_META[nIdx]?.label || `x${nIdx + 1}`}
+                          </text>
+                        )}
+
                         <circle
                           cx={pos.x}
                           cy={pos.y}
-                          r={isHover ? 17 : 14}
+                          r={isHover ? 18 : 15}
                           fill={fill}
                           stroke={isHover ? '#f59e0b' : '#ffffff'}
                           strokeWidth={isHover ? 3 : 2}
@@ -615,14 +902,117 @@ export default function MLPLab() {
                           fontSize="9.5"
                           fontWeight="700"
                         >
-                          {actVal !== null ? actVal.toFixed(2) : isInput ? `x${nIdx + 1}` : isOutput ? `y${nIdx + 1}` : `h`}
+                          {actVal !== null
+                            ? actVal.toFixed(2)
+                            : isInput
+                            ? `x${nIdx + 1}`
+                            : isOutput
+                            ? `y${nIdx + 1}`
+                            : 'h'}
                         </text>
+
+                        {/* Delta badge underneath hidden & output nodes */}
+                        {showBackward && deltaVal !== null && (
+                          <g transform={`translate(${pos.x}, ${pos.y + 23})`}>
+                            <rect
+                              x="-23"
+                              y="-7"
+                              width="46"
+                              height="14"
+                              rx="4"
+                              fill="#fef3c7"
+                              stroke="#f59e0b"
+                              strokeWidth="0.9"
+                            />
+                            <text
+                              x="0"
+                              y="3"
+                              textAnchor="middle"
+                              fill="#92400e"
+                              fontSize="8"
+                              fontWeight="700"
+                            >
+                              δ={deltaVal.toFixed(2)}
+                            </text>
+                          </g>
+                        )}
                       </g>
                     );
                   })}
                 </g>
               );
             })}
+
+            {/* Loss & Backward Error Injection Callout to the right of Output Layer */}
+            {lastTrace && nodeCoords[nodeCoords.length - 1]?.[0] && (
+              <g>
+                {nodeCoords[nodeCoords.length - 1].map((outPos, oIdx) => (
+                  <line
+                    key={`loss-arr-${oIdx}`}
+                    x1={svgW - 108}
+                    y1={outPos.y}
+                    x2={outPos.x + 21}
+                    y2={outPos.y}
+                    stroke="#f59e0b"
+                    strokeWidth="2.2"
+                    strokeDasharray="4 3"
+                    markerEnd="url(#mlp-back-arrow)"
+                  />
+                ))}
+                <g transform={`translate(${svgW - 104}, ${(svgH - 14) / 2 - 42})`}>
+                  <rect
+                    x="0"
+                    y="0"
+                    width="96"
+                    height="84"
+                    rx="7"
+                    fill="var(--color-surface)"
+                    stroke="#f59e0b"
+                    strokeWidth="1.5"
+                  />
+                  <text x="48" y="16" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#b45309">
+                    ← Loss Gradient
+                  </text>
+                  <text
+                    x="48"
+                    y="33"
+                    textAnchor="middle"
+                    fontSize="9"
+                    fill="var(--color-text-main)"
+                  >
+                    Target t = {lastTrace.target}
+                  </text>
+                  <text
+                    x="48"
+                    y="48"
+                    textAnchor="middle"
+                    fontSize="9"
+                    fill="var(--color-text-main)"
+                  >
+                    Out y = {fmtNum(lastTrace.output, 3)}
+                  </text>
+                  <text
+                    x="48"
+                    y="63"
+                    textAnchor="middle"
+                    fontSize="9"
+                    fontWeight="700"
+                    fill="#ef4444"
+                  >
+                    E = {fmtNum(lastTrace.loss, 4)}
+                  </text>
+                  <text
+                    x="48"
+                    y="77"
+                    textAnchor="middle"
+                    fontSize="8.5"
+                    fill="var(--color-text-muted)"
+                  >
+                    ∂E/∂y = {fmtNum(lastTrace.output - lastTrace.target, 3)}
+                  </text>
+                </g>
+              </g>
+            )}
           </svg>
         </div>
 
@@ -630,17 +1020,17 @@ export default function MLPLab() {
         <div className="ml-view-tabs">
           <button
             type="button"
-            className={`ml-pill ${activeTab === 'boundary' ? 'active' : ''}`}
-            onClick={() => setActiveTab('boundary')}
-          >
-            Decision Boundary & Loss Curve
-          </button>
-          <button
-            type="button"
             className={`ml-pill ${activeTab === 'steps' ? 'active' : ''}`}
             onClick={() => setActiveTab('steps')}
           >
-            Backpropagation Log ({logs.length})
+            Backprop Calculations (Every Weight &amp; Bias)
+          </button>
+          <button
+            type="button"
+            className={`ml-pill ${activeTab === 'boundary' ? 'active' : ''}`}
+            onClick={() => setActiveTab('boundary')}
+          >
+            Decision Boundary &amp; Loss Curve
           </button>
           <button
             type="button"
@@ -650,6 +1040,165 @@ export default function MLPLab() {
             Hidden Activation Function
           </button>
         </div>
+
+        {activeTab === 'steps' && (
+          <div>
+            {lastTrace && lastTrace.backwardLayers ? (
+              <>
+                <div className="ml-bp-summary-bar">
+                  <div>
+                    <strong>Sample #{lastTrace.sampleIndex + 1}:</strong>{' '}
+                    <span className="ml-mono">
+                      [{lastTrace.expandedInputs.map((v) => v.toFixed(2)).join(', ')}]
+                    </span>{' '}
+                    &rarr; Target <strong>{lastTrace.target}</strong> | Output y ={' '}
+                    <strong>{fmtNum(lastTrace.output, 4)}</strong> | Loss E = &frac12;(y &minus;
+                    t)&sup2; = <strong>{fmtNum(lastTrace.loss, 5)}</strong> | LR α ={' '}
+                    <strong>{lastTrace.learningRate}</strong>
+                  </div>
+                </div>
+
+                {/* Backward Layer Filter Pills */}
+                <div className="ml-pill-group" style={{ marginBottom: '12px' }}>
+                  <button
+                    type="button"
+                    className={`ml-pill ${selectedBpLayer === 'all' ? 'active' : ''}`}
+                    onClick={() => setSelectedBpLayer('all')}
+                  >
+                    All Layers (Output &rarr; Hidden 1)
+                  </button>
+                  {lastTrace.backwardLayers.map((bLayer) => (
+                    <button
+                      key={bLayer.weightLayerIdx}
+                      type="button"
+                      className={`ml-pill ${
+                        String(selectedBpLayer) === String(bLayer.weightLayerIdx) ? 'active' : ''
+                      }`}
+                      onClick={() => setSelectedBpLayer(String(bLayer.weightLayerIdx))}
+                    >
+                      &larr; {bLayer.layerLabel}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Per-Layer Backward Tables (Output -> Hidden 1) */}
+                {filteredBackwardLayers.map((bLayer) => (
+                  <div key={bLayer.weightLayerIdx} className="ml-bp-layer-card">
+                    <div className="ml-bp-layer-header">
+                      <span className="ml-bp-layer-title">
+                        {bLayer.layerLabel} Gradients &amp; Parameter Updates (from{' '}
+                        {bLayer.fromLayerLabel})
+                      </span>
+                      <span className="ml-bp-step-badge">
+                        &larr; Backward Step {bLayer.backwardStepNumber}
+                      </span>
+                    </div>
+
+                    {/* 1. Neuron Deltas & Bias Updates */}
+                    <div className="ml-bp-sublabel">
+                      1. Local Neuron Gradients (&delta; = &part;E/&part;a &times; f&apos;(z)) &amp; Bias Updates (b_new = b_old &minus; &alpha;&middot;&delta;)
+                    </div>
+                    <div className="ml-bp-table-scroll">
+                      <table className="ml-bp-table">
+                        <thead>
+                          <tr>
+                            <th>Neuron</th>
+                            <th>&part;E/&part;a (Downstream Error Sum)</th>
+                            <th>f&apos;(z)</th>
+                            <th>&delta; = &part;E/&part;z</th>
+                            <th>Bias Update (b_old &minus; &alpha;&middot;&delta; = b_new)</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {bLayer.neuronGradients.map((ng) => (
+                            <tr key={ng.neuronLabel}>
+                              <td>
+                                <strong>{ng.neuronLabel}</strong>
+                                <div className="ml-mono" style={{ color: 'var(--color-text-muted)' }}>
+                                  a={fmtNum(ng.a, 3)}
+                                </div>
+                              </td>
+                              <td className="ml-mono">{ng.dE_daExpr}</td>
+                              <td className="ml-mono">{fmtNum(ng.da_dz, 4)}</td>
+                              <td>
+                                <span className="ml-delta-badge">{fmtNum(ng.delta, 4)}</span>
+                              </td>
+                              <td className="ml-mono">
+                                {fmtNum(ng.oldBias, 3)} &minus; ({lastTrace.learningRate} &times;{' '}
+                                {fmtNum(ng.delta, 4)}) = <strong>{fmtNum(ng.newBias, 4)}</strong>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* 2. Every Weight Update in this Layer */}
+                    <div className="ml-bp-sublabel">
+                      2. Every Weight Update in {bLayer.layerLabel} ({bLayer.weightUpdates.length}{' '}
+                      weights: w_new = w_old &minus; &alpha;&middot;&part;E/&part;w)
+                    </div>
+                    <div className="ml-bp-table-scroll">
+                      <table className="ml-bp-table">
+                        <thead>
+                          <tr>
+                            <th>Weight</th>
+                            <th>Prev a</th>
+                            <th>Gradient &part;E/&part;w = &delta; &times; a</th>
+                            <th>&Delta;w = &minus;&alpha;&middot;&part;E/&part;w</th>
+                            <th>Updated Weight (w_old + &Delta;w = w_new)</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {bLayer.weightUpdates.map((wu) => (
+                            <tr key={`${wu.fromIdx}-${wu.toIdx}`}>
+                              <td className="ml-mono">
+                                <strong>
+                                  {wu.fromLabel} &rarr; {wu.toLabel}
+                                </strong>
+                              </td>
+                              <td className="ml-mono">{fmtNum(wu.prevA, 3)}</td>
+                              <td className="ml-mono">
+                                {fmtNum(wu.delta, 4)} &times; {fmtNum(wu.prevA, 3)} ={' '}
+                                <strong>{fmtNum(wu.grad, 4)}</strong>
+                              </td>
+                              <td
+                                className={`ml-mono ${
+                                  wu.deltaW >= 0 ? 'ml-grad-pos' : 'ml-grad-neg'
+                                }`}
+                              >
+                                {fmtSigned(wu.deltaW, 4)}
+                              </td>
+                              <td className="ml-mono">
+                                {fmtNum(wu.oldW, 3)} + ({fmtSigned(wu.deltaW, 4)}) ={' '}
+                                <strong>{fmtNum(wu.newW, 4)}</strong>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                ))}
+              </>
+            ) : null}
+
+            <div className="ml-sub-heading">Recent Epoch &amp; Sample History</div>
+            <div className="ml-steps-log" style={{ maxHeight: '180px' }}>
+              {logs
+                .slice()
+                .reverse()
+                .map((entry) => (
+                  <div key={entry.id} className="ml-step-item is-update">
+                    <div style={{ fontWeight: 700 }}>{entry.title}</div>
+                    <div className="ml-mono" style={{ color: 'var(--color-text-muted)' }}>
+                      {entry.details}
+                    </div>
+                  </div>
+                ))}
+            </div>
+          </div>
+        )}
 
         {activeTab === 'boundary' && (
           <div className="ml-split-viz">
@@ -704,8 +1253,22 @@ export default function MLPLab() {
               </div>
               <div className="ml-svg-stage" style={{ flex: 1 }}>
                 <svg viewBox="0 0 320 200" role="img" aria-label="MSE Loss Curve">
-                  <line x1="34" y1="16" x2="34" y2="174" stroke="var(--color-border)" strokeWidth="1.5" />
-                  <line x1="34" y1="174" x2="306" y2="174" stroke="var(--color-border)" strokeWidth="1.5" />
+                  <line
+                    x1="34"
+                    y1="16"
+                    x2="34"
+                    y2="174"
+                    stroke="var(--color-border)"
+                    strokeWidth="1.5"
+                  />
+                  <line
+                    x1="34"
+                    y1="174"
+                    x2="306"
+                    y2="174"
+                    stroke="var(--color-border)"
+                    strokeWidth="1.5"
+                  />
                   {lossHistory.length > 1 ? (
                     (() => {
                       const maxL = Math.max(0.28, ...lossHistory);
@@ -737,28 +1300,18 @@ export default function MLPLab() {
                       Train epochs to plot MSE convergence
                     </text>
                   )}
-                  <text x="170" y="192" textAnchor="middle" fontSize="10" fill="var(--color-text-muted)">
+                  <text
+                    x="170"
+                    y="192"
+                    textAnchor="middle"
+                    fontSize="10"
+                    fill="var(--color-text-muted)"
+                  >
                     Training Progress (Current Epoch: {epoch})
                   </text>
                 </svg>
               </div>
             </div>
-          </div>
-        )}
-
-        {activeTab === 'steps' && (
-          <div className="ml-steps-log">
-            {logs
-              .slice()
-              .reverse()
-              .map((entry) => (
-                <div key={entry.id} className="ml-step-item is-update">
-                  <div style={{ fontWeight: 700 }}>{entry.title}</div>
-                  <div className="ml-mono" style={{ color: 'var(--color-text-muted)' }}>
-                    {entry.details}
-                  </div>
-                </div>
-              ))}
           </div>
         )}
 
