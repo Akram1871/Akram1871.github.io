@@ -26,6 +26,7 @@ import {
 import { coursesDetailData } from '../data/coursesDetailData';
 import seProjectsData from '../data/studentProjects.json';
 import mlProjectsData from '../data/mlProjects.json';
+import MLLectureLabs from './ml-labs/MLLectureLabs';
 
 export default function CourseDetail() {
   const { courseId } = useParams();
@@ -122,12 +123,16 @@ export default function CourseDetail() {
   });
 
   const isLabCourse = courseId === 'cse-2100' || courseId === 'cse-3204';
+  const hasInteractiveLabs = courseId === 'cse-3203';
 
   const navItems = [
     { id: 'about', label: 'About Course' },
     { id: 'contents', label: 'Course Contents' },
     { id: 'clos', label: 'Learning Outcomes (CLOs)' },
     { id: 'schedule', label: 'Course Schedule' },
+    ...(hasInteractiveLabs
+      ? [{ id: 'interactive-labs', label: 'Interactive Labs' }]
+      : []),
     { id: 'grading', label: isLabCourse ? 'Grading & Rubrics' : 'Assessment & Grading' },
     { id: 'policies', label: 'Policies & AI Guidelines' },
     ...(courseProjects.length > 0
@@ -359,6 +364,18 @@ export default function CourseDetail() {
               </table>
             </div>
           </section>
+
+          {/* Section: Interactive Lecture Illustrations (CSE 3203 Machine Learning) */}
+          {hasInteractiveLabs && (
+            <section id="interactive-labs" className="doc-section">
+              <h2 className="doc-section-heading">Interactive Lecture Illustrations</h2>
+              <div className="doc-divider"></div>
+              <p className="section-note">
+                Explore interactive visualizations for Week 10–14 Neural Network and Deep Learning lecture topics, featuring customizable architectures, live backpropagation, sliding convolution filters, and a CNN Explainer-style layer inspector.
+              </p>
+              <MLLectureLabs />
+            </section>
+          )}
 
           {/* Section: Assessment & Grading Policy */}
           <section id="grading" className="doc-section">
