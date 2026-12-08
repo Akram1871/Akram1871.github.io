@@ -82,14 +82,26 @@ const MLP_PRESETS = {
   }
 };
 
-function fmtNum(n, digits = 3) {
+function cleanZero(n, digits = 2) {
   const v = Number(n) || 0;
-  return v.toFixed(digits);
+  return Math.abs(v) < 0.5 * 10 ** -digits ? 0 : v;
+}
+
+function fmtNum(n, digits = 3) {
+  return cleanZero(n, digits).toFixed(digits);
 }
 
 function fmtSigned(n, digits = 3) {
-  const v = Number(n) || 0;
+  const v = cleanZero(n, digits);
   return `${v >= 0 ? '+' : ''}${v.toFixed(digits)}`;
+}
+
+function evalCubicBezier(p0, p1, p2, p3, t) {
+  const u = 1 - t;
+  return {
+    x: u ** 3 * p0.x + 3 * u ** 2 * t * p1.x + 3 * u * t ** 2 * p2.x + t ** 3 * p3.x,
+    y: u ** 3 * p0.y + 3 * u ** 2 * t * p1.y + 3 * u * t ** 2 * p2.y + t ** 3 * p3.y
+  };
 }
 
 export default function MLPLab() {
@@ -196,9 +208,15 @@ export default function MLPLab() {
         {
           id: Date.now() + Math.random(),
           title: `Sample ${idx + 1} Backprop | Sample Loss: ${res.sampleLoss.toFixed(5)} | Dataset MSE: ${newMse.toFixed(5)}`,
-          details: `Input [${res.trace.expandedInputs.map((v) => v.toFixed(2)).join(', ')}] -> y=${res.trace.output.toFixed(
-            4
-          )} (target ${res.trace.target}) | max |Δw|=${res.trace.maxDelta.toFixed(4)}`
+          details: `Input [${res.trace.expandedInputs.map((v) => v.toFixed(2)).join(', ')}] -> y=${
+            res.trace.outputs.length > 1
+              ? `[${res.trace.outputs.map((v) => fmtNum(v, 3)).join(', ')}]`
+              : fmtNum(res.trace.output, 4)
+          } (target ${
+            res.trace.outputs.length > 1
+              ? `[${res.trace.targets.join(', ')}]`
+              : res.trace.target
+          }) | max |Δw|=${res.trace.maxDelta.toFixed(4)}`
         }
       ]);
       setRenderTick((t) => t + 1);
@@ -233,8 +251,14 @@ export default function MLPLab() {
               details: latestRes.lastTrace
                 ? `Last sample [${latestRes.lastTrace.expandedInputs
                     .map((v) => v.toFixed(2))
-                    .join(', ')}] -> y=${latestRes.lastTrace.output.toFixed(4)} (target ${
-                    latestRes.lastTrace.target
+                    .join(', ')}] -> y=${
+                    latestRes.lastTrace.outputs.length > 1
+                      ? `[${latestRes.lastTrace.outputs.map((v) => fmtNum(v, 3)).join(', ')}]`
+                      : fmtNum(latestRes.lastTrace.output, 4)
+                  } (target ${
+                    latestRes.lastTrace.outputs.length > 1
+                      ? `[${latestRes.lastTrace.targets.join(', ')}]`
+                      : latestRes.lastTrace.target
                   }) | max |Δw|=${latestRes.lastTrace.maxDelta.toFixed(4)}`
                 : 'Updated all layer weights via chain-rule gradients.'
             }
@@ -344,12 +368,12 @@ export default function MLPLab() {
   };
 
   const net = networkRef.current;
-  const svgW = 700;
+  const svgW = 740;
   const svgH = 295;
 
   const nodeCoords = useMemo(() => {
     const padLeft = 80;
-    const padRight = 135;
+    const padRight = 162;
     const padY = 36;
     const usableW = svgW - padLeft - padRight;
     const usableH = svgH - padY * 2 - 14;
@@ -730,7 +754,15 @@ export default function MLPLab() {
                   const dimmed = (hoveredNeuron || hoveredEdge) && !isHighlighted;
 
                   const midX = (p1.x + p2.x) / 2;
-                  const midY = (p1.y + p2.y) / 2;
+                  const labelT =
+                    fromIdx === toIdx ? 0.5 : fromIdx < toIdx ? 0.34 : 0.66;
+                  const badgePt = evalCubicBezier(
+                    p1,
+                    { x: midX, y: p1.y },
+                    { x: midX, y: p2.y },
+                    p2,
+                    labelT
+                  );
                   const gradVal = lastTrace?.gradsByWeightLayer?.[lIdx]?.[toIdx]?.[fromIdx] ?? 0;
 
                   // Forward curve Left -> Right, Backward curve Right -> Left
@@ -744,8 +776,8 @@ export default function MLPLab() {
 
                   const labelText =
                     flowMode === 'backward'
-                      ? `∂${gradVal.toFixed(2)}`
-                      : `w${wVal.toFixed(2)}`;
+                      ? `∂${fmtNum(gradVal, 2)}`
+                      : `w${fmtNum(wVal, 2)}`;
 
                   return (
                     <g
@@ -795,7 +827,7 @@ export default function MLPLab() {
                       )}
 
                       {(showEdgeLabels || isEdgeHighlighted) && (
-                        <g transform={`translate(${midX}, ${midY})`}>
+                        <g transform={`translate(${badgePt.x}, ${badgePt.y})`}>
                           <rect
                             x="-19"
                             y="-8"
@@ -886,6 +918,19 @@ export default function MLPLab() {
                           </text>
                         )}
 
+                        {isOutput && layerNodes.length > 1 && (
+                          <text
+                            x={pos.x}
+                            y={pos.y - 21}
+                            textAnchor="middle"
+                            fontSize="9.5"
+                            fontWeight="700"
+                            fill="var(--color-text-muted)"
+                          >
+                            y{nIdx + 1} (C{nIdx})
+                          </text>
+                        )}
+
                         <circle
                           cx={pos.x}
                           cy={pos.y}
@@ -903,7 +948,7 @@ export default function MLPLab() {
                           fontWeight="700"
                         >
                           {actVal !== null
-                            ? actVal.toFixed(2)
+                            ? fmtNum(actVal, 2)
                             : isInput
                             ? `x${nIdx + 1}`
                             : isOutput
@@ -932,7 +977,7 @@ export default function MLPLab() {
                               fontSize="8"
                               fontWeight="700"
                             >
-                              δ={deltaVal.toFixed(2)}
+                              δ={fmtNum(deltaVal, 2)}
                             </text>
                           </g>
                         )}
@@ -944,75 +989,153 @@ export default function MLPLab() {
             })}
 
             {/* Loss & Backward Error Injection Callout to the right of Output Layer */}
-            {lastTrace && nodeCoords[nodeCoords.length - 1]?.[0] && (
-              <g>
-                {nodeCoords[nodeCoords.length - 1].map((outPos, oIdx) => (
-                  <line
-                    key={`loss-arr-${oIdx}`}
-                    x1={svgW - 108}
-                    y1={outPos.y}
-                    x2={outPos.x + 21}
-                    y2={outPos.y}
-                    stroke="#f59e0b"
-                    strokeWidth="2.2"
-                    strokeDasharray="4 3"
-                    markerEnd="url(#mlp-back-arrow)"
-                  />
-                ))}
-                <g transform={`translate(${svgW - 104}, ${(svgH - 14) / 2 - 42})`}>
-                  <rect
-                    x="0"
-                    y="0"
-                    width="96"
-                    height="84"
-                    rx="7"
-                    fill="var(--color-surface)"
-                    stroke="#f59e0b"
-                    strokeWidth="1.5"
-                  />
-                  <text x="48" y="16" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#b45309">
-                    ← Loss Gradient
-                  </text>
-                  <text
-                    x="48"
-                    y="33"
-                    textAnchor="middle"
-                    fontSize="9"
-                    fill="var(--color-text-main)"
-                  >
-                    Target t = {lastTrace.target}
-                  </text>
-                  <text
-                    x="48"
-                    y="48"
-                    textAnchor="middle"
-                    fontSize="9"
-                    fill="var(--color-text-main)"
-                  >
-                    Out y = {fmtNum(lastTrace.output, 3)}
-                  </text>
-                  <text
-                    x="48"
-                    y="63"
-                    textAnchor="middle"
-                    fontSize="9"
-                    fontWeight="700"
-                    fill="#ef4444"
-                  >
-                    E = {fmtNum(lastTrace.loss, 4)}
-                  </text>
-                  <text
-                    x="48"
-                    y="77"
-                    textAnchor="middle"
-                    fontSize="8.5"
-                    fill="var(--color-text-muted)"
-                  >
-                    ∂E/∂y = {fmtNum(lastTrace.output - lastTrace.target, 3)}
-                  </text>
+            {lastTrace && nodeCoords[nodeCoords.length - 1]?.[0] && (() => {
+              const outNodes = nodeCoords[nodeCoords.length - 1];
+              const isMultiOut = lastTrace.outputs.length > 1;
+              const boxW = 112;
+              const boxH = isMultiOut ? 104 : 84;
+              const boxLeftX = svgW - boxW - 8;
+              const boxCenterY = (svgH - 14) / 2;
+              const boxTopY = boxCenterY - boxH / 2;
+
+              return (
+                <g>
+                  {outNodes.map((outPos, oIdx) => {
+                    const startY =
+                      outNodes.length > 1
+                        ? boxCenterY + (oIdx === 0 ? -18 : 18)
+                        : boxCenterY;
+                    const endX = outPos.x + 21;
+                    const midArrX = (boxLeftX + endX) / 2;
+                    return (
+                      <path
+                        key={`loss-arr-${oIdx}`}
+                        d={`M ${boxLeftX} ${startY} C ${midArrX} ${startY}, ${midArrX} ${outPos.y}, ${endX} ${outPos.y}`}
+                        fill="none"
+                        stroke="#f59e0b"
+                        strokeWidth="2.1"
+                        strokeDasharray="4 3"
+                        markerEnd="url(#mlp-back-arrow)"
+                      />
+                    );
+                  })}
+
+                  <g transform={`translate(${boxLeftX}, ${boxTopY})`}>
+                    <rect
+                      x="0"
+                      y="0"
+                      width={boxW}
+                      height={boxH}
+                      rx="7"
+                      fill="var(--color-surface)"
+                      stroke="#f59e0b"
+                      strokeWidth="1.5"
+                    />
+                    <text
+                      x={boxW / 2}
+                      y="16"
+                      textAnchor="middle"
+                      fontSize="9.5"
+                      fontWeight="700"
+                      fill="#b45309"
+                    >
+                      ← Loss Gradient
+                    </text>
+
+                    {!isMultiOut ? (
+                      <>
+                        <text
+                          x={boxW / 2}
+                          y="33"
+                          textAnchor="middle"
+                          fontSize="9"
+                          fill="var(--color-text-main)"
+                        >
+                          Target t = {lastTrace.targets[0]}
+                        </text>
+                        <text
+                          x={boxW / 2}
+                          y="48"
+                          textAnchor="middle"
+                          fontSize="9"
+                          fill="var(--color-text-main)"
+                        >
+                          Out y₁ = {fmtNum(lastTrace.outputs[0], 3)}
+                        </text>
+                        <text
+                          x={boxW / 2}
+                          y="63"
+                          textAnchor="middle"
+                          fontSize="9"
+                          fontWeight="700"
+                          fill="#ef4444"
+                        >
+                          E = {fmtNum(lastTrace.loss, 4)}
+                        </text>
+                        <text
+                          x={boxW / 2}
+                          y="77"
+                          textAnchor="middle"
+                          fontSize="8.5"
+                          fill="var(--color-text-muted)"
+                        >
+                          ∂E/∂y₁ = {fmtNum(lastTrace.outputs[0] - lastTrace.targets[0], 3)}
+                        </text>
+                      </>
+                    ) : (
+                      <>
+                        <text
+                          x={boxW / 2}
+                          y="32"
+                          textAnchor="middle"
+                          fontSize="8.5"
+                          fill="var(--color-text-main)"
+                        >
+                          One-hot t = [{lastTrace.targets.join(', ')}]
+                        </text>
+                        <text
+                          x={boxW / 2}
+                          y="46"
+                          textAnchor="middle"
+                          fontSize="8.5"
+                          fill="var(--color-text-main)"
+                        >
+                          y = [{lastTrace.outputs.map((v) => fmtNum(v, 2)).join(', ')}]
+                        </text>
+                        <text
+                          x={boxW / 2}
+                          y="61"
+                          textAnchor="middle"
+                          fontSize="9"
+                          fontWeight="700"
+                          fill="#ef4444"
+                        >
+                          E = {fmtNum(lastTrace.loss, 4)}
+                        </text>
+                        <text
+                          x={boxW / 2}
+                          y="77"
+                          textAnchor="middle"
+                          fontSize="8.3"
+                          fill="var(--color-text-muted)"
+                        >
+                          ∂E/∂y₁ = {fmtNum(lastTrace.outputs[0] - lastTrace.targets[0], 3)}
+                        </text>
+                        <text
+                          x={boxW / 2}
+                          y="92"
+                          textAnchor="middle"
+                          fontSize="8.3"
+                          fill="var(--color-text-muted)"
+                        >
+                          ∂E/∂y₂ = {fmtNum(lastTrace.outputs[1] - lastTrace.targets[1], 3)}
+                        </text>
+                      </>
+                    )}
+                  </g>
                 </g>
-              </g>
-            )}
+              );
+            })()}
           </svg>
         </div>
 
@@ -1051,9 +1174,23 @@ export default function MLPLab() {
                     <span className="ml-mono">
                       [{lastTrace.expandedInputs.map((v) => v.toFixed(2)).join(', ')}]
                     </span>{' '}
-                    &rarr; Target <strong>{lastTrace.target}</strong> | Output y ={' '}
-                    <strong>{fmtNum(lastTrace.output, 4)}</strong> | Loss E = &frac12;(y &minus;
-                    t)&sup2; = <strong>{fmtNum(lastTrace.loss, 5)}</strong> | LR α ={' '}
+                    &rarr;{' '}
+                    {lastTrace.outputs.length > 1 ? (
+                      <>
+                        Class <strong>{lastTrace.target}</strong> (one-hot{' '}
+                        <span className="ml-mono">[{lastTrace.targets.join(', ')}]</span>) |
+                        Outputs y ={' '}
+                        <strong className="ml-mono">
+                          [{lastTrace.outputs.map((v) => fmtNum(v, 3)).join(', ')}]
+                        </strong>
+                      </>
+                    ) : (
+                      <>
+                        Target <strong>{lastTrace.target}</strong> | Output y ={' '}
+                        <strong>{fmtNum(lastTrace.output, 4)}</strong>
+                      </>
+                    )}{' '}
+                    | Loss E = <strong>{fmtNum(lastTrace.loss, 5)}</strong> | LR α ={' '}
                     <strong>{lastTrace.learningRate}</strong>
                   </div>
                 </div>
