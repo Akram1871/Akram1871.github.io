@@ -371,7 +371,7 @@ export default function CourseDetail() {
               <h2 className="doc-section-heading">Interactive Lecture Illustrations</h2>
               <div className="doc-divider"></div>
               <p className="section-note">
-                Explore interactive visualizations for Week 10–14 Neural Network and Deep Learning lecture topics, featuring customizable architectures, live backpropagation, sliding convolution filters, and a CNN Explainer-style layer inspector.
+                Explore interactive visualizations for Week 10–14 Neural Network and Deep Learning lecture topics: Single-Layer Perceptron, MLP with live backpropagation, Convolution &amp; Pooling, CNN Architecture Explorer, Vanilla RNN &amp; BPTT, and LSTM Cell Explorer.
               </p>
               <MLLectureLabs />
             </section>

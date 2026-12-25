@@ -4,45 +4,80 @@ import {
   Network,
   Grid,
   Layers,
+  RefreshCw,
+  GitBranch,
   Maximize2,
   Minimize2,
-  BrainCircuit
+  BrainCircuit,
+  Lightbulb
 } from 'lucide-react';
 import PerceptronLab from './PerceptronLab';
 import MLPLab from './MLPLab';
 import ConvolutionLab from './ConvolutionLab';
 import CNNExplainerLab from './CNNExplainerLab';
+import RNNLab from './RNNLab';
+import LSTMLab from './LSTMLab';
 import './MLLabs.css';
 
 const LAB_TABS = [
   {
     id: 'perceptron',
     title: 'Single-Layer Perceptron',
+    week: 'Week 10',
     badge: 'Linear Boundary & Step/Sigmoid/ReLU',
+    accent: '#059669',
+    guide: 'Adjust learning rate α, edit truth-table rows, and step sample-by-sample to watch the linear boundary shift.',
     icon: Cpu
   },
   {
     id: 'mlp',
     title: 'Multi-Layer Perceptron (MLP)',
-    badge: 'Real Backpropagation & XOR Boundary',
+    week: 'Week 11',
+    badge: 'Real Backprop Flow & XOR Boundary',
+    accent: '#7c3aed',
+    guide: 'Switch to Backward Gradient Flow or click any dataset row to inspect every weight and bias derivative.',
     icon: Network
   },
   {
     id: 'convolution',
     title: 'Convolution & Pooling Lab',
-    badge: 'Sliding Receptive Field & Editable Kernel',
+    week: 'Week 12',
+    badge: 'Sliding Receptive Field & Kernel',
+    accent: '#0284c7',
+    guide: 'Draw on the input grid, edit any kernel cell live, and click output pixels to trace exact multiply-accumulate math.',
     icon: Grid
   },
   {
     id: 'cnn-explainer',
     title: 'CNN Architecture Explorer',
-    badge: 'CNN Explainer Flow + Detail Inspector',
+    week: 'Week 12',
+    badge: 'CNN Explainer Flow + Inspector',
+    accent: '#2563eb',
+    guide: 'Click any Conv, ReLU, or Pool feature map to open the aligned receptive-field inspector and edit weights live.',
     icon: Layers
+  },
+  {
+    id: 'rnn',
+    title: 'Vanilla RNN & BPTT',
+    week: 'Week 13',
+    badge: 'Unrolled/Rolled + Vanishing Gradients',
+    accent: '#d97706',
+    guide: 'Toggle Unrolled vs. Rolled views, drag w₂ across |w₂|<1 and |w₂|>1, and inspect T−1 recurrent BPTT terms.',
+    icon: RefreshCw
+  },
+  {
+    id: 'lstm',
+    title: 'LSTM Cell Explorer',
+    week: 'Week 13',
+    badge: 'Gates, Worked Example & Prob. 1',
+    accent: '#e11d48',
+    guide: 'Click any gate or run the Walkthrough to trace Cₜ₋₁ → Cₜ and hₜ₋₁ → hₜ, then use "Next Step" to check Problem 1.',
+    icon: GitBranch
   }
 ];
 
 export default function MLLectureLabs() {
-  const [activeTab, setActiveTab] = useState('cnn-explainer');
+  const [activeTab, setActiveTab] = useState('lstm');
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   useEffect(() => {
@@ -64,16 +99,18 @@ export default function MLLectureLabs() {
     };
   }, [isFullscreen]);
 
+  const currentTabMeta = LAB_TABS.find((t) => t.id === activeTab) || LAB_TABS[0];
+
   return (
     <div className={`ml-lab-studio ${isFullscreen ? 'is-fullscreen' : ''}`}>
       <div className="ml-studio-topbar">
         <div className="ml-studio-heading-group">
           <h3 className="ml-studio-title">
-            <BrainCircuit size={20} style={{ color: 'var(--color-primary)' }} />
-            Interactive Neural Network & CNN Visualization Studio
+            <BrainCircuit size={22} style={{ color: 'var(--color-primary)' }} />
+            Interactive Deep Learning &amp; Neural Network Visualization Studio
           </h3>
           <p className="ml-studio-subtitle">
-            Customize architectures, draw inputs, edit kernels, and step through real-time mathematical operations during lectures or self-study.
+            Covers Feedforward (Perceptron, MLP), Convolutional (Conv/CNN), and Sequential (Vanilla RNN, BPTT &amp; LSTM) lecture topics with live step-by-step math.
           </p>
         </div>
 
@@ -88,7 +125,7 @@ export default function MLLectureLabs() {
         </button>
       </div>
 
-      {/* 4 Interactive Lecture Lab Tabs */}
+      {/* 6 Interactive Lecture Lab Tabs (3x2 Grid) */}
       <div className="ml-lab-tabs" role="tablist" aria-label="ML Lecture Illustration Labs">
         {LAB_TABS.map((tab) => {
           const IconComp = tab.icon;
@@ -99,17 +136,34 @@ export default function MLLectureLabs() {
               type="button"
               role="tab"
               aria-selected={isActive}
+              style={{ '--tab-accent': tab.accent }}
               className={`ml-lab-tab-btn ${isActive ? 'active' : ''}`}
               onClick={() => setActiveTab(tab.id)}
             >
-              <IconComp size={18} className="ml-lab-tab-icon" />
+              <span className="ml-lab-tab-icon-box">
+                <IconComp size={18} />
+              </span>
               <div className="ml-lab-tab-text">
-                <span className="ml-lab-tab-title">{tab.title}</span>
+                <div className="ml-lab-tab-title-row">
+                  <span className="ml-lab-tab-title">{tab.title}</span>
+                  <span className="ml-lab-week-tag">{tab.week}</span>
+                </div>
                 <span className="ml-lab-tab-badge">{tab.badge}</span>
               </div>
             </button>
           );
         })}
+      </div>
+
+      {/* Quick Guide Strip */}
+      <div
+        className="ml-quick-guide"
+        style={{ '--tab-accent': currentTabMeta.accent }}
+      >
+        <Lightbulb size={15} style={{ color: currentTabMeta.accent, flexShrink: 0 }} />
+        <span>
+          <strong>Quick Guide:</strong> {currentTabMeta.guide}
+        </span>
       </div>
 
       {/* Active Interactive Lab */}
@@ -118,6 +172,8 @@ export default function MLLectureLabs() {
         {activeTab === 'mlp' && <MLPLab />}
         {activeTab === 'convolution' && <ConvolutionLab />}
         {activeTab === 'cnn-explainer' && <CNNExplainerLab />}
+        {activeTab === 'rnn' && <RNNLab />}
+        {activeTab === 'lstm' && <LSTMLab />}
       </div>
     </div>
   );

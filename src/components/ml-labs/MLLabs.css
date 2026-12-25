@@ -30,7 +30,15 @@
   align-items: flex-start;
   gap: 16px;
   flex-wrap: wrap;
-  margin-bottom: 18px;
+  margin-bottom: 16px;
+  padding: 14px 18px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, var(--color-primary-light) 0%, var(--color-bg) 70%);
+  border: 1px solid var(--color-border);
+}
+
+[data-theme='dark'] .ml-studio-topbar {
+  background: linear-gradient(135deg, rgba(59, 130, 246, 0.14) 0%, var(--color-bg) 75%);
 }
 
 .ml-studio-heading-group {
@@ -75,21 +83,21 @@
   color: var(--color-primary);
 }
 
-/* Lab Selector Tabs */
+/* Lab Selector Tabs (3x2 Responsive Grid) */
 .ml-lab-tabs {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
-  margin-bottom: 20px;
+  margin-bottom: 12px;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1050px) {
   .ml-lab-tabs {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 540px) {
+@media (max-width: 580px) {
   .ml-lab-tabs {
     grid-template-columns: 1fr;
   }
@@ -98,52 +106,104 @@
 .ml-lab-tab-btn {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: 11px;
   text-align: left;
-  padding: 12px 14px;
+  padding: 12px 13px;
   border-radius: var(--radius-md);
   border: 1px solid var(--color-border);
   background: var(--color-bg);
   color: var(--color-text-main);
   cursor: pointer;
-  transition: all 0.18s ease;
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
 }
 
 .ml-lab-tab-btn:hover {
-  border-color: var(--color-primary);
+  border-color: var(--tab-accent, var(--color-primary));
   background: var(--color-surface-hover);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-sm);
 }
 
 .ml-lab-tab-btn.active {
-  border-color: var(--color-primary);
-  background: var(--color-primary-light);
-  box-shadow: 0 0 0 1px var(--color-primary);
+  border-color: var(--tab-accent, var(--color-primary));
+  background: var(--color-surface);
+  box-shadow: 0 0 0 1.5px var(--tab-accent, var(--color-primary)), var(--shadow-sm);
 }
 
-.ml-lab-tab-icon {
-  color: var(--color-primary);
+.ml-lab-tab-icon-box {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
-  margin-top: 2px;
+  color: var(--tab-accent, var(--color-primary));
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+}
+
+.ml-lab-tab-btn.active .ml-lab-tab-icon-box {
+  background: var(--tab-accent, var(--color-primary));
+  border-color: var(--tab-accent, var(--color-primary));
+  color: #ffffff;
 }
 
 .ml-lab-tab-text {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
+  flex: 1;
+}
+
+.ml-lab-tab-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
 }
 
 .ml-lab-tab-title {
-  font-size: 0.88rem;
+  font-size: 0.87rem;
   font-weight: 700;
   color: var(--color-text-main);
   line-height: 1.25;
+}
+
+.ml-lab-week-tag {
+  font-size: 0.67rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: var(--radius-full);
+  background: var(--color-surface-hover);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ml-lab-tab-btn.active .ml-lab-week-tag {
+  color: var(--tab-accent, var(--color-primary));
 }
 
 .ml-lab-tab-badge {
   font-size: 0.74rem;
   color: var(--color-text-muted);
   line-height: 1.3;
+}
+
+.ml-quick-guide {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 13px;
+  margin-bottom: 16px;
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-left: 3.5px solid var(--tab-accent, var(--color-primary));
+  font-size: 0.81rem;
+  color: var(--color-text-main);
 }
 
 /* Shared Lab Layout Grids */
@@ -1087,4 +1147,228 @@
 
 .ml-dataset-row-btn:hover {
   background: var(--color-surface-hover);
+}
+
+/* ============================================================
+   Enhanced Step-by-Step Equation Cards & RNN / LSTM Lab Styles
+   ============================================================ */
+
+.ml-stat-chip strong,
+.ml-mono,
+.ml-eq-subst,
+.ml-bp-table td {
+  font-variant-numeric: tabular-nums;
+}
+
+.ml-context-banner {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-left: 3.5px solid var(--color-primary);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+  margin-bottom: 12px;
+  line-height: 1.5;
+}
+
+.ml-regime-pill {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: var(--radius-full);
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+
+.ml-slider-num-row {
+  display: grid;
+  grid-template-columns: 1fr 70px;
+  gap: 8px;
+  align-items: end;
+  margin-bottom: 8px;
+}
+
+.ml-compact-num {
+  padding: 4px 6px;
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+.ml-advance-card {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid #fecdd3;
+  background: #fff1f2;
+}
+
+[data-theme='dark'] .ml-advance-card {
+  background: rgba(225, 29, 72, 0.12);
+  border-color: rgba(225, 29, 72, 0.35);
+}
+
+.ml-weight-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+}
+
+.ml-weight-table th,
+.ml-weight-table td {
+  border: 1px solid var(--color-border);
+  padding: 4px 6px;
+  text-align: center;
+}
+
+.ml-weight-table th {
+  background: var(--color-surface-hover);
+  font-weight: 700;
+}
+
+.ml-eq-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 780px) {
+  .ml-eq-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ml-eq-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-left: 4px solid var(--eq-accent, var(--color-primary));
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+  transition: box-shadow 0.15s ease, transform 0.15s ease, border-color 0.15s ease;
+}
+
+.ml-eq-card:hover {
+  box-shadow: var(--shadow-sm);
+  transform: translateY(-1px);
+}
+
+.ml-eq-card.is-highlight {
+  box-shadow: 0 0 0 1.5px var(--eq-accent, var(--color-primary)), var(--shadow-md);
+}
+
+.ml-eq-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ml-eq-step-num {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--color-text-main);
+}
+
+.ml-eq-symbolic {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.77rem;
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+
+.ml-eq-subst {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.76rem;
+  color: var(--color-text-main);
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: 5px;
+  padding: 5px 8px;
+  word-break: break-word;
+}
+
+.ml-eq-result-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.79rem;
+}
+
+.ml-eq-note {
+  font-size: 0.76rem;
+  color: var(--color-text-muted);
+  line-height: 1.45;
+  margin: 0;
+}
+
+.ml-gate-meter {
+  width: 100%;
+  height: 6px;
+  background: var(--color-surface-hover);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.ml-gate-meter-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.2s ease;
+}
+
+.ml-var-chip {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.73rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  white-space: nowrap;
+}
+
+.ml-var-chip.is-forget {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+.ml-var-chip.is-cand {
+  background: #fef3c7;
+  color: #b45309;
+}
+.ml-var-chip.is-cell {
+  background: #ecfdf5;
+  color: #047857;
+}
+.ml-var-chip.is-output {
+  background: #fff1f2;
+  color: #be123c;
+}
+.ml-var-chip.is-grad {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+[data-theme='dark'] .ml-var-chip.is-forget {
+  background: rgba(37, 99, 235, 0.22);
+  color: #93c5fd;
+}
+[data-theme='dark'] .ml-var-chip.is-cand {
+  background: rgba(217, 119, 6, 0.22);
+  color: #fcd34d;
+}
+[data-theme='dark'] .ml-var-chip.is-cell {
+  background: rgba(5, 150, 105, 0.22);
+  color: #6ee7b7;
+}
+[data-theme='dark'] .ml-var-chip.is-output {
+  background: rgba(225, 29, 72, 0.22);
+  color: #fda4af;
+}
+[data-theme='dark'] .ml-var-chip.is-grad {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fde68a;
 }
