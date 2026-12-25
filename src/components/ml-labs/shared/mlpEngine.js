@@ -313,7 +313,7 @@ export function stepMLPSample(
           fromLabel,
           toLabel,
           weightLabel: `w^(${l + 1})_{${fromLabel}→${toLabel}}`,
-          prevA,
+          prevA: prevA[i],
           delta: d[j],
           grad,
           oldW,

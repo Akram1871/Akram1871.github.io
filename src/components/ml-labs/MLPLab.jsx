@@ -406,7 +406,7 @@ export default function MLPLab() {
           <span>
             <strong>Weight {upd.weightLabel}</strong>: ∂E/∂w = δ({upd.toLabel}) &times; a(
             {upd.fromLabel}) = {fmtNum(upd.delta, 4)} &times; {fmtNum(upd.prevA, 3)} ={' '}
-            <strong>{fmtNum(upd.grad, 4)}</strong> &rarr; w: {fmtNum(upd.oldW, 3)} + (
+            <strong>{fmtNum(upd.grad, 4)}</strong> &rarr; w: {fmtNum(upd.oldW, 4)} + (
             {fmtSigned(upd.deltaW, 4)}) = <strong>{fmtNum(upd.newW, 4)}</strong>
           </span>
         );
@@ -1261,7 +1261,7 @@ export default function MLPLab() {
                                 <span className="ml-delta-badge">{fmtNum(ng.delta, 4)}</span>
                               </td>
                               <td className="ml-mono">
-                                {fmtNum(ng.oldBias, 3)} &minus; ({lastTrace.learningRate} &times;{' '}
+                                {fmtNum(ng.oldBias, 4)} &minus; ({lastTrace.learningRate} &times;{' '}
                                 {fmtNum(ng.delta, 4)}) = <strong>{fmtNum(ng.newBias, 4)}</strong>
                               </td>
                             </tr>
@@ -1307,7 +1307,7 @@ export default function MLPLab() {
                                 {fmtSigned(wu.deltaW, 4)}
                               </td>
                               <td className="ml-mono">
-                                {fmtNum(wu.oldW, 3)} + ({fmtSigned(wu.deltaW, 4)}) ={' '}
+                                {fmtNum(wu.oldW, 4)} + ({fmtSigned(wu.deltaW, 4)}) ={' '}
                                 <strong>{fmtNum(wu.newW, 4)}</strong>
                               </td>
                             </tr>
