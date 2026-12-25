@@ -66,6 +66,14 @@ export function neuronName(lIdx, nIdx, totalLayers) {
   return `h${lIdx},${nIdx + 1}`;
 }
 
+export function getWeightSeqNumber(layerSizes, lIdx, fromIdx, toIdx) {
+  let offset = 0;
+  for (let l = 0; l < lIdx; l++) {
+    offset += layerSizes[l] * layerSizes[l + 1];
+  }
+  return offset + toIdx * layerSizes[lIdx] + fromIdx + 1;
+}
+
 /**
  * Creates an MLP network given layer sizes e.g. [2, 4, 1].
  * weights[l][to][from], biases[l][to]
@@ -307,12 +315,16 @@ export function stepMLPSample(
 
         const fromLabel = neuronName(l, i, totalLayers);
         const toLabel = neuronName(l + 1, j, totalLayers);
+        const weightSeq = getWeightSeqNumber(layerSizes, l, i, j);
+        const weightName = `w${weightSeq}`;
         weightUpdates.push({
           fromIdx: i,
           toIdx: j,
           fromLabel,
           toLabel,
-          weightLabel: `w^(${l + 1})_{${fromLabel}→${toLabel}}`,
+          weightSeq,
+          weightName,
+          weightLabel: `w${weightSeq} (${fromLabel}→${toLabel})`,
           prevA: prevA[i],
           delta: d[j],
           grad,

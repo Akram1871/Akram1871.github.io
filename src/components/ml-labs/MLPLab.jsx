@@ -19,7 +19,8 @@ import {
   trainMLPEpoch,
   computeDatasetMSE,
   countMLPParameters,
-  neuronName
+  neuronName,
+  getWeightSeqNumber
 } from './shared/mlpEngine';
 
 const MLP_PRESETS = {
@@ -404,10 +405,11 @@ export default function MLPLab() {
       if (upd) {
         return (
           <span>
-            <strong>Weight {upd.weightLabel}</strong>: ∂E/∂w = δ({upd.toLabel}) &times; a(
-            {upd.fromLabel}) = {fmtNum(upd.delta, 4)} &times; {fmtNum(upd.prevA, 3)} ={' '}
-            <strong>{fmtNum(upd.grad, 4)}</strong> &rarr; w: {fmtNum(upd.oldW, 4)} + (
-            {fmtSigned(upd.deltaW, 4)}) = <strong>{fmtNum(upd.newW, 4)}</strong>
+            <strong>{upd.weightName}</strong> ({upd.fromLabel} &rarr; {upd.toLabel}): ∂E/∂
+            {upd.weightName} = δ({upd.toLabel}) &times; a({upd.fromLabel}) = {fmtNum(upd.delta, 4)}{' '}
+            &times; {fmtNum(upd.prevA, 3)} = <strong>{fmtNum(upd.grad, 4)}</strong> &rarr; w:{' '}
+            {fmtNum(upd.oldW, 4)} + ({fmtSigned(upd.deltaW, 4)}) ={' '}
+            <strong>{fmtNum(upd.newW, 4)}</strong>
           </span>
         );
       }
@@ -774,10 +776,12 @@ export default function MLPLab() {
                       ? Math.min(5, 1.1 + Math.abs(gradVal) * 14)
                       : Math.min(4.2, 0.9 + Math.abs(wVal) * 1.15);
 
+                  const wSeq = getWeightSeqNumber(layerSizes, lIdx, fromIdx, toIdx);
                   const labelText =
                     flowMode === 'backward'
-                      ? `∂${fmtNum(gradVal, 2)}`
-                      : `w${fmtNum(wVal, 2)}`;
+                      ? `∂w${wSeq}=${fmtNum(gradVal, 2)}`
+                      : `w${wSeq}=${fmtNum(wVal, 2)}`;
+                  const badgeWidth = Math.max(46, labelText.length * 5.5 + 10);
 
                   return (
                     <g
@@ -829,10 +833,10 @@ export default function MLPLab() {
                       {(showEdgeLabels || isEdgeHighlighted) && (
                         <g transform={`translate(${badgePt.x}, ${badgePt.y})`}>
                           <rect
-                            x="-19"
-                            y="-8"
-                            width="38"
-                            height="15"
+                            x={-badgeWidth / 2}
+                            y="-8.5"
+                            width={badgeWidth}
+                            height="16"
                             rx="4"
                             fill={flowMode === 'backward' ? '#92400e' : '#1e293b'}
                             fillOpacity={dimmed ? 0.2 : 0.9}
@@ -1290,9 +1294,10 @@ export default function MLPLab() {
                           {bLayer.weightUpdates.map((wu) => (
                             <tr key={`${wu.fromIdx}-${wu.toIdx}`}>
                               <td className="ml-mono">
-                                <strong>
-                                  {wu.fromLabel} &rarr; {wu.toLabel}
-                                </strong>
+                                <strong>{wu.weightName}</strong>{' '}
+                                <span style={{ color: 'var(--color-text-muted)', fontSize: '0.88em' }}>
+                                  ({wu.fromLabel} &rarr; {wu.toLabel})
+                                </span>
                               </td>
                               <td className="ml-mono">{fmtNum(wu.prevA, 3)}</td>
                               <td className="ml-mono">
